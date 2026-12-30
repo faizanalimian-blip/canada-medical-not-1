@@ -83,6 +83,13 @@
  *   apply. travel-fit-to-fly (Fit to Fly) is unchanged, single date. Only the
  *   over-7-days message below was reworded to name leave and unfit to fly.
  *
+ * CHANGED (Dec 31, client request): 'gym-membership-cancellation' is now a SINGLE-DATE
+ *   product. Gyms usually want a long period (often 6 months), so a start/end
+ *   range capped at 7 days confused customers. They now pick one date (today or
+ *   later) and the clinician decides the period. #dateFromInput's label reads
+ *   "Date needed" for this product only, see applyProductUIBranching().
+ *   Publish together with the matching aiChat.web.js.
+ *
  * ADDED (§8 success screen): two sections instead of a redirect to a
  * separate page — simpler, and nothing can drift out of sync since it's
  * the same page code with the first name/rush/ETA already on hand.
@@ -120,11 +127,16 @@ const REVERSED_RANGE_ERROR_TEXT = `The end date can't be before the start date.`
 
 // Products that only ever need a single date (#dateFromInput) — #dateToInput
 // is collapsed entirely for these, not just left optional. Everything else
-// (sick-note-ca, school-exam-deferral, gym-membership-cancellation, unfit-to-fly)
+// (sick-note-ca, school-exam-deferral, unfit-to-fly)
 // keeps the date-range picker.
-const SINGLE_DATE_SLUGS = ['return-to-work-ca', 'work-accommodation', 'travel-fit-to-fly'];
+const SINGLE_DATE_SLUGS = ['return-to-work-ca', 'work-accommodation', 'travel-fit-to-fly', 'gym-membership-cancellation'];
 // Only Work Accommodation asks the 2 extra restrictions questions.
 const RESTRICTIONS_SLUGS = ['work-accommodation'];
+
+// Gym only: with no end date next to it, "Date needed from" reads oddly.
+const GYM_SLUG = 'gym-membership-cancellation';
+const GYM_DATE_LABEL = 'Date needed';
+let defaultDateFromLabel = null; // the editor's own label, remembered so other products get it back
 
 function isSingleDateProduct(slug) {
   return SINGLE_DATE_SLUGS.includes(slug);
@@ -378,6 +390,9 @@ function applyProductUIBranching(slug) {
   } else {
     $w('#dateToInput').expand();
   }
+
+  if (defaultDateFromLabel === null) defaultDateFromLabel = $w('#dateFromInput').label;
+  $w('#dateFromInput').label = slug === GYM_SLUG ? GYM_DATE_LABEL : defaultDateFromLabel;
 
   if (needsRestrictionsFields(slug)) {
     $w('#restrictionsInput').expand();

@@ -88,6 +88,13 @@
  * Separate from 'travel-fit-to-fly' (single-date Fit to Fly letter, unchanged).
  * SERVICE_SLUGS is a hardcoded enum, so this file must be published BEFORE the
  * Services CMS row is made active. The over-7-days rule now names leave and unfit to fly.
+ *
+ * CHANGED (Dec 31, client request): 'gym-membership-cancellation' is now a SINGLE-DATE
+ * service. The bot asks for one date (today or later), no longer sends gym
+ * visitors to email for needing more than 7 days, and says the clinician decides
+ * the period. Any end date the model still passes for it is dropped in
+ * executeToolCall(). Older notes above that call it a date range are historical.
+ * Publish together with the matching Get Started page code.
  */
 
 import { Permissions, webMethod } from 'wix-web-module';
@@ -120,6 +127,9 @@ const SERVICE_SLUGS = [
   'unfit-to-fly'
 ];
 
+// One date only: an end date for this service is never saved (see executeToolCall).
+const GYM_SLUG = 'gym-membership-cancellation';
+
 const INSTRUCTIONS_BASE = `
 You are the chat assistant for Canada Medical Notes, a Canadian telehealth service that provides licensed doctor's notes and medical documentation online.
 
@@ -146,14 +156,14 @@ Two situations are NOT part of self-serve checkout, and you must NEVER call capt
 Whenever a visitor asks what services you offer, or seems unsure which path fits their situation, mention these two options too, phrased naturally — for example "if you need a workplace form filled out or a note for a date that's already passed instead, just email us at ${OWNER_EMAIL} and our team will take it from there." Don't make either sound like something they need to fill out in this chat.
 
 Some services only need a single date, others need a date range (up to 7 days):
-- Single date only — return-to-work-ca, work-accommodation, travel-fit-to-fly: ask for just the one date the note is for. Pass it as dateFrom and leave dateTo out when calling save_service_details.
-- Date range, max 7 days — sick-note-ca, school-exam-deferral, gym-membership-cancellation, unfit-to-fly: ask for the start and end date.
+- Single date only — return-to-work-ca, work-accommodation, travel-fit-to-fly, gym-membership-cancellation: ask for just the one date the note is for. Pass it as dateFrom and leave dateTo out when calling save_service_details.
+- Date range, max 7 days — sick-note-ca, school-exam-deferral, unfit-to-fly: ask for the start and end date.
 
-If a visitor needs leave (sick-note-ca, school-exam-deferral), gym-membership-cancellation or unfit-to-fly for more than 7 days, that's outside what self-serve checkout can do. Do not call save_service_details or create_payment_link. Tell them to email ${OWNER_EMAIL} with the dates and details so our team can review it.
+If a visitor needs leave (sick-note-ca, school-exam-deferral) or unfit-to-fly for more than 7 days, that's outside what self-serve checkout can do. Do not call save_service_details or create_payment_link. Tell them to email ${OWNER_EMAIL} with the dates and details so our team can review it.
 
 Unfit to Fly / Travel Letter (unfit-to-fly) is a normal self-serve service: a note saying the visitor is medically unfit to fly or travel from a start date to an end date (up to 7 days, starting today or later). It is NOT the same as Travel / Fit-to-Fly Letter (travel-fit-to-fly), which is a single-date letter saying someone IS fit to fly. If it is unclear which one the visitor needs, ask whether they need a letter saying they are fit to fly or one saying they are unfit to fly or travel. Always ask for both the start and end date for unfit-to-fly. The price is one flat price, it does not change with the number of days. Never give advice about whether an airline, insurer or travel provider will accept the letter or refund them; that is up to them.
 
-Gym membership / contract cancellation (gym-membership-cancellation) is a normal self-serve service: a medical note the visitor can use to support a gym membership or contract cancellation. Treat it like any other service (collect details, quote the flat price, take payment). It is NOT a legal matter, so the legal/court exclusion below does not apply to it. Never give legal advice about the visitor's contract; if they ask whether their gym has to accept the note, say that is up to the gym and the terms of their contract.
+Gym membership / contract cancellation (gym-membership-cancellation) is a normal self-serve service: a medical note the visitor can use to support a gym membership or contract cancellation. Treat it like any other service (collect details, quote the flat price, take payment). The visitor gives only ONE date, the date the note should start from, today or later. Never ask for an end date or a number of days, and never apply the 7-day limit to it. If they say their gym needs a certain period (for example 6 months), do not send them to email for that: tell them the clinician decides the period and writes the note accordingly, and include what the gym asked for in the reason (feedback). Never promise that the note will cover a particular length of time. If they want the note itself to start on a date that has already passed, that is the past / backdated notes case above. It is NOT a legal matter, so the legal/court exclusion below does not apply to it. Never give legal advice about the visitor's contract; if they ask whether their gym has to accept the note, say that is up to the gym and the terms of their contract.
 
 We never help with WSIB claims, motor vehicle accident (MVA) documentation, legal or court matters, or immigration-related paperwork, through this chat or through checkout, regardless of how the visitor frames it. If any of these come up, tell them plainly that this falls outside what we're able to provide here, and that they can email ${OWNER_EMAIL} if they still want to ask. Never call capture_contact, save_service_details, or create_payment_link for these.
 
@@ -260,13 +270,13 @@ const TOOLS = [
   {
     type: 'function',
     name: 'save_service_details',
-    description: 'Call this once you have the visitor\'s date(s) needed, who the note is addressed to, their reason, org name, location, and (for work-accommodation only) the restrictions details — and once they have explicitly agreed to the refund policy. Requires capture_contact to have already run for this visitor. dateTo is only required for the date-range services (sick-note-ca, school-exam-deferral, gym-membership-cancellation, unfit-to-fly, max 7 days) — for single-date services (return-to-work-ca, work-accommodation, travel-fit-to-fly) pass only dateFrom and omit dateTo. restrictions/restrictionsDuration are only for work-accommodation — omit both for every other service.',
+    description: 'Call this once you have the visitor\'s date(s) needed, who the note is addressed to, their reason, org name, location, and (for work-accommodation only) the restrictions details — and once they have explicitly agreed to the refund policy. Requires capture_contact to have already run for this visitor. dateTo is only required for the date-range services (sick-note-ca, school-exam-deferral, unfit-to-fly, max 7 days) — for single-date services (return-to-work-ca, work-accommodation, travel-fit-to-fly, gym-membership-cancellation) pass only dateFrom and omit dateTo. restrictions/restrictionsDuration are only for work-accommodation — omit both for every other service.',
     parameters: {
       type: 'object',
       properties: {
         addressedTo: { type: 'string', enum: ['employer', 'school', 'other'], description: 'Who the note is addressed to' },
         dateFrom: { type: 'string', description: 'Date needed, format YYYY-MM-DD. For single-date services this is the only date needed.' },
-        dateTo: { type: 'string', description: 'End date needed, format YYYY-MM-DD. Only applies to date-range services (sick-note-ca, school-exam-deferral, gym-membership-cancellation, unfit-to-fly); omit for single-date services.' },
+        dateTo: { type: 'string', description: 'End date needed, format YYYY-MM-DD. Only applies to date-range services (sick-note-ca, school-exam-deferral, unfit-to-fly); omit for single-date services.' },
         feedback: { type: 'string', description: 'Brief reason or symptoms' },
         orgName: { type: 'string', description: 'Employer, school, or organization name (required — for internal records only, never printed on the note)' },
         city: { type: 'string', description: 'Visitor\'s city (required)' },
@@ -387,6 +397,8 @@ async function executeToolCall(name, args, context) {
       return { ok: false, error: 'Could not find service pricing for slug: ' + intake.serviceSlug };
     }
 
+    const dateTo = service.slug === GYM_SLUG ? undefined : args.dateTo;
+
     let amount = service.price;
     if (args.rush) {
       const rushSetting = await getRushUpsellSetting();
@@ -397,7 +409,7 @@ async function executeToolCall(name, args, context) {
       intakeId: context.intakeId,
       addressedTo: args.addressedTo,
       dateFrom: args.dateFrom,
-      dateTo: args.dateTo,
+      dateTo,
       feedback: args.feedback,
       orgName: args.orgName || '',
       city: args.city || '',
